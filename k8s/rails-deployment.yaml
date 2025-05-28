@@ -1,0 +1,55 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rails-app
+  namespace: myapp
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: rails-app
+  template:
+    metadata:
+      labels:
+        app: rails-app
+    spec:
+      containers:
+      - name: rails-app
+        image: arpitsaini/myapp:latest
+        ports:
+        - containerPort: 3000
+        env:
+        - name: DATABASE_URL
+          value: "postgres://postgres:password@postgres:5432/railsapp_production"
+        - name: RAILS_ENV
+          value: "production"
+        - name: RAILS_LOG_TO_STDOUT
+          value: "true"
+        - name: SECRET_KEY_BASE
+          value: "rails-secrets"
+        volumeMounts:
+        - name: db-config
+          mountPath: /app/config/database.yml
+          subPath: database.yml
+        command: ["/bin/sh", "-c"]
+        args:
+          - |
+            echo "Waiting for PostgreSQL..."
+            until pg_isready -h postgres -p 5432 -U postgres; do
+              sleep 2
+            done
+            echo "Running database setup..."
+            bundle exec rake db:create || true
+            bundle exec rake db:migrate || true
+            echo "Starting Rails server..."
+            exec bundle exec rails server -b 0.0.0.0
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: 3000
+          initialDelaySeconds: 30
+          periodSeconds: 10
+      volumes:
+      - name: db-config
+        configMap:
+          name: rails-db-config
